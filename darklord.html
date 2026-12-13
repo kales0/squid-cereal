@@ -16,12 +16,13 @@ canvas{display:block;width:100vw;height:100vh;cursor:crosshair;touch-action:none
 <canvas id="c" draggable="false"></canvas>
 <script>
 'use strict';
-const VERSION='1.4'; // bumped only when an HTML build is handed over
+const VERSION='1.5'; // bumped only when an HTML build is handed over
 // ================= setup =================
-const canvas=document.getElementById('c'),ctx=canvas.getContext('2d',{alpha:false});
-let vw=0,vh=0,dpr=1,fxLevel=1;const IS_FIREFOX=/firefox/i.test(navigator.userAgent);
+const canvas=document.getElementById('c'),mctx=canvas.getContext('2d',{alpha:false});let ctx=mctx; /* ctx is whichever canvas is being drawn: the screen (HUD, menus, text, always at full device pixels) or the world canvas below (at the Resolution setting) */
+const wcan=document.createElement('canvas'),wctx=wcan.getContext('2d',{alpha:false});let wdpr=1;
+let vw=0,vh=0,dpr=1,fxLevel=1; /* dpr: the screen canvas, text stays crisp; wdpr: the world canvas */const IS_FIREFOX=/firefox/i.test(navigator.userAgent);
 function wantDpr(){const base=Math.min(3,window.devicePixelRatio||1),P=window.__prefs,res=(P&&P.res)||100,load=(P&&P.autoFx&&fxLevel<0.7)?0.75:1;return Math.max(0.5,base*res/100*load);} /* device pixels, scaled by the resolution setting, and stepped down when the frame rate falls */
-function resize(){dpr=wantDpr();vw=window.innerWidth;vh=window.innerHeight;canvas.width=Math.round(vw*dpr);canvas.height=Math.round(vh*dpr);if(IS_FIREFOX){ctx.imageSmoothingQuality='low';}}
+function resize(){dpr=Math.min(3,window.devicePixelRatio||1);wdpr=wantDpr();vw=window.innerWidth;vh=window.innerHeight;canvas.width=Math.round(vw*dpr);canvas.height=Math.round(vh*dpr);wcan.width=Math.round(vw*wdpr);wcan.height=Math.round(vh*wdpr);if(IS_FIREFOX){mctx.imageSmoothingQuality='low';wctx.imageSmoothingQuality='low';}}
 addEventListener('resize',resize);resize();
 
 const W=3000,H=2000;
@@ -55,6 +56,7 @@ const T={
 // ================= state =================
 let scene='select',lord=null,hoverCard=-1,paused=false,settingsOpen=false,logOpen=false;
 const CHANGELOG=[
+  {v:'1.5',date:'12 Dec 2026',lines:['Text stays sharp: the world draws at the Resolution setting on its own canvas, the HUD, menus and cards at full device pixels','Settings: the slider is now World resolution']},
   {v:'1.4',date:'12 Dec 2026',lines:['Left-click drag no longer drags the page','Settings: Resolution (% of screen pixels); Firefox starts at 60%, auto-quality steps it down under load','Fullscreen keeps Escape as the game key on Chrome and Edge (keyboard lock)']},
   {v:'1.3',date:'12 Dec 2026',lines:['Shift: a rush for every lord (Wraith Charge, Serpent Lunge, Whirlwind, Storm-Walk, Skyfall, Ascension, Rift Toss, Spore Launch, Cyclone, Rush, Wurm Ride)','Camps are hill forts: yards climb in sequence behind gates that open as the one below is taken; themed yards with their own business','Overtime: the goal banks the win, then elites come faster and hit harder until you fall','Elites: bigger, outlined, flash and shove when hit, brief invulnerability; no more teleporting','Rocks, trees and walls break and go flying; 20s grace before any elite','Unlocks shared by every lord, clears kept per lord, a harder win clears the easier tiers','Lord pick stays on one screen; they/them throughout','Serenity skates; Unstoppable\'s quake comes from walking and powers every ability; Hollow lays snares by hand; Massacre never stops swinging']},
   {v:'1.2',date:'8 Dec 2026',lines:['Missions unlock per lord: a win opens the next mission, any win opens the next country; locked missions are hidden','Survive: 2:00 / 2:30 / 3:00 / 4:00 / 5:00 by country; the Barrens has a Survive now','Text fits at small windows; crisp under browser zoom','Shorter lord descriptions and clearer card blurbs','A win or loss closes the level-up panel']},
@@ -67,7 +69,7 @@ function setRows(){return [
   {k:'lv',label:'On level-up',kind:'cycle',opts:['open the powers','wait for P','auto-pick rarest'],get:()=>prefs.autoRare?2:prefs.noAuto?1:0,set:v=>{prefs.autoRare=v===2;prefs.noAuto=v===1;}},
   {k:'fps',label:'Show fps',kind:'toggle',get:()=>prefs.showFps,set:v=>{prefs.showFps=v;}},
   {k:'fx',label:'Auto quality under load',kind:'toggle',get:()=>prefs.autoFx,set:v=>{prefs.autoFx=v;}},
-  {k:'res',label:'Resolution (% of screen pixels)',kind:'slider',get:()=>prefs.res,set:v=>{prefs.res=Math.max(40,v);resize();}}];}
+  {k:'res',label:'World resolution (% of screen pixels; text stays sharp)',kind:'slider',get:()=>prefs.res,set:v=>{prefs.res=Math.max(40,v);resize();}}];}
 function setPanel(){const w=Math.min(520,vw-40),h=70+setRows().length*46+70;return {x:vw/2-w/2,y:vh/2-h/2,w,h};}
 function setRowRect(i){const P=setPanel();return {x:P.x+20,y:P.y+64+i*46,w:P.w-40,h:40};}
 function setCtlRect(i){const r=setRowRect(i);return {x:r.x+r.w-200,y:r.y+8,w:200,h:24};}
@@ -3920,8 +3922,9 @@ function step(dt){
 
 // ================= rendering =================
 function draw(rdt){
-  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx=mctx;ctx.setTransform(dpr,0,0,dpr,0,0);
   if(scene==='select'){drawSelect();overlays();return;}if(scene==='campaign'){drawCampaign();overlays();return;}if(scene==='citadel'){drawCitadel();overlays();return;}
+  const split=Math.abs(wdpr-dpr)>0.01;if(split){ctx=wctx;ctx.setTransform(wdpr,0,0,wdpr,0,0);} /* the world at the Resolution setting; the HUD goes on the screen canvas after, at full device pixels, so text never blurs */
   const z=cam.z,vwz=vw/z,vhz=vh/z,cx=cam.x-vwz/2,cy=cam.y-vhz/2;
   const shk=shake*prefs.shake/100,sx=shk>0.2?rnd(-shk,shk)/z:0,sy=shk>0.2?rnd(-shk,shk)/z:0;
   ctx.fillStyle='#0d0c09';ctx.fillRect(0,0,vw,vh); // beyond the field's edge
@@ -4239,6 +4242,7 @@ function draw(rdt){
   if(flash>0){ctx.fillStyle=`rgba(${flashCol},${Math.min(1,flash*0.35)})`;ctx.fillRect(0,0,vw,vh);}}
   drawEliteMarks();
   const g=ctx.createRadialGradient(vw/2,vh/2,Math.min(vw,vh)*0.35,vw/2,vh/2,Math.max(vw,vh)*0.75);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,0.55)');ctx.fillStyle=g;ctx.fillRect(0,0,vw,vh);
+  if(split){ctx=mctx;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.imageSmoothingEnabled=true;ctx.drawImage(wcan,0,0,wcan.width,wcan.height,0,0,vw,vh);}
   drawHUD();
 }
 function bar(x,y,w,h,f,col,bg){ctx.fillStyle=bg;ctx.fillRect(x,y,w,h);ctx.fillStyle=col;ctx.fillRect(x,y,w*clamp(f,0,1),h);ctx.strokeStyle='rgba(255,255,255,0.18)';ctx.lineWidth=1;ctx.strokeRect(x+0.5,y+0.5,w-1,h-1);}
@@ -4615,7 +4619,7 @@ function drawOver(){const o=over,V=o.victory,t=o.t;
 let last=performance.now(),acc=0;
 function frame(now){
   let rdt=Math.min(0.1,(now-last)/1000);last=now;fps=fps*0.95+(1/Math.max(rdt,1e-3))*0.05;
-  fxT+=rdt;if(fxT>1){fxT=0;if(prefs.autoFx){if(fps<28)fxLevel=Math.max(0.35,fxLevel-0.15);else if(fps>50)fxLevel=Math.min(1,fxLevel+0.05);}else fxLevel=1;if(Math.abs(wantDpr()-dpr)>0.01)resize();}
+  fxT+=rdt;if(fxT>1){fxT=0;if(prefs.autoFx){if(fps<28)fxLevel=Math.max(0.35,fxLevel-0.15);else if(fps>50)fxLevel=Math.min(1,fxLevel+0.05);}else fxLevel=1;if(Math.abs(wantDpr()-wdpr)>0.01)resize();}
   if(scene==='play'){
     let ts=1;
     if(hitstopT>0){hitstopT-=rdt;ts=0.06;}else if(slowT>0){slowT-=rdt;const k=1-slowT/slowDur;ts=0.3+0.7*k*k;}
@@ -4631,7 +4635,7 @@ function frame(now){
     cam.x+=(clamp(player.x,hw,W-hw)-cam.x)*Math.min(1,rdt*5);cam.y+=(clamp(player.y,hh,H-hh)-cam.y)*Math.min(1,rdt*5);
     if(viewW()>=W)cam.x=W/2;if(viewH()>=H)cam.y=H/2;
   }
-  try{draw(rdt);if(scene==='play')overlays();}catch(err){console.error(err);try{ctx.restore();}catch(e2){}ctx.setTransform(dpr,0,0,dpr,0,0);} // one bad frame must not stop the game
+  try{draw(rdt);if(scene==='play')overlays();}catch(err){console.error(err);try{ctx.restore();}catch(e2){}ctx=mctx;ctx.setTransform(dpr,0,0,dpr,0,0);} // one bad frame must not stop the game
   requestAnimationFrame(frameSafe);
 }
 function frameSafe(now){try{frame(now);}catch(err){console.error(err);requestAnimationFrame(frameSafe);}}
